@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Business Intelligence Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-gray-100 min-h-screen p-4">
+    <div class="container mx-auto max-w-7xl">
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-gray-800 mb-2">Business Intelligence Dashboard</h1>
+            <p class="text-gray-600">Ask questions about your sales data in plain English</p>
+        </header>
+
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            <div class="bg-white rounded-lg shadow p-6">
+                <h3 class="text-gray-500 text-sm font-medium">Total Revenue</h3>
+                <p class="text-3xl font-bold text-blue-600" id="total-revenue">$0</p>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <h3 class="text-gray-500 text-sm font-medium">Total Orders</h3>
+                <p class="text-3xl font-bold text-green-600" id="total-orders">0</p>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <h3 class="text-gray-500 text-sm font-medium">Total Customers</h3>
+                <p class="text-3xl font-bold text-purple-600" id="total-customers">0</p>
+            </div>
+            <div class="bg-white rounded-lg shadow p-6">
+                <h3 class="text-gray-500 text-sm font-medium">Avg. Order Value</h3>
+                <p class="text-3xl font-bold text-yellow-600" id="avg-order-value">$0</p>
+            </div>
+        </div>
+
+        <!-- Query Section -->
+        <div class="bg-white rounded-xl shadow-lg p-6 mb-8">
+            <h2 class="text-2xl font-bold text-gray-800 mb-4">Ask a Question</h2>
+            <div class="flex space-x-2 mb-4">
+                <input type="text" id="query-input" 
+                       class="flex-1 p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                       placeholder="e.g., Show me top 5 customers by revenue">
+                <button id="generate-query-btn" 
+                        class="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-6 rounded-lg transition-colors">
+                    Ask
+                </button>
+            </div>
+            
+            <div class="mb-4">
+                <h3 class="text-sm font-medium text-gray-500 mb-2">Try these examples:</h3>
+                <div class="flex flex-wrap gap-2 mb-4">
+                    <button class="query-example bg-gray-200 hover:bg-gray-300 text-gray-800 font-medium py-2 px-4 rounded-lg text-sm transition-colors">Show revenue by month</button>
+                    <button class="query-example bg-gray-200 hover:bg-gray-300 text-gray-800 font-medium py-2 px-4 rounded-lg text-sm transition-colors">Show top selling products</button>
+                    <button class="query-example bg-gray-200 hover:bg-gray-300 text-gray-800 font-medium py-2 px-4 rounded-lg text-sm transition-colors">Show customer distribution by city</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Results Section -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- Chart -->
+            <div class="lg:col-span-2 bg-white rounded-xl shadow-lg p-6">
+                <h2 class="text-xl font-bold text-gray-800 mb-4" id="chart-title">Results</h2>
+                <div class="h-96">
+                    <canvas id="results-chart"></canvas>
+                </div>
+            </div>
+
+            <!-- Query and Table -->
+            <div class="space-y-6">
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-3">Generated SQL</h3>
+                    <div id="sql-query" class="bg-gray-50 p-4 rounded-lg font-mono text-sm overflow-x-auto">
+                        <p class="text-gray-500">Your SQL query will appear here...</p>
+                    </div>
+                </div>
+                
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-3">Data Table</h3>
+                    <div class="overflow-x-auto">
+                        <div id="results-table" class="min-w-full">
+                            <p class="text-gray-500 text-center py-4">Your query results will appear here...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let myChart = null;
+        
+        // Initialize the page
+        document.addEventListener('DOMContentLoaded', () => {
+            updateKPIs();
+            setupEventListeners();
+        });
+        
+        function setupEventListeners() {
+            // Handle query submission
+            document.getElementById('query-input').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    handleQuery();
+                }
+            });
+            
+            document.getElementById('generate-query-btn').addEventListener('click', handleQuery);
+            
+            // Setup example query buttons
+            document.querySelectorAll('.query-example').forEach(button => {
+                button.addEventListener('click', (e) => {
+                    document.getElementById('query-input').value = e.target.textContent.trim();
+                    handleQuery();
+                });
+            });
+        }
+        
+        async function handleQuery() {
+            const queryInput = document.getElementById('query-input');
+            const question = queryInput.value.trim();
+            
+            if (!question) return;
+            
+            // Show loading state
+            const submitBtn = document.getElementById('generate-query-btn');
+            const originalBtnText = submitBtn.innerHTML;
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Processing...';
+            
+            try {
+                const response = await fetch('http://localhost:5000/api/query', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ question })
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    displayResults(data.results, data.chartType, data.chartTitle, data.sqlQuery);
+                } else {
+                    throw new Error(data.error || 'Failed to process query');
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                alert('Error: ' + error.message);
+            } finally {
+                // Reset button state
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = originalBtnText;
+            }
+        }
+        
+        function displayResults(results, chartType, chartTitle, sqlQuery) {
+            // Update chart title
+            document.getElementById('chart-title').textContent = chartTitle;
+            
+            // Update SQL query display
+            const sqlElement = document.getElementById('sql-query');
+            sqlElement.innerHTML = `<pre class="bg-light p-3 rounded"><code>${sqlQuery}</code></pre>`;
+            
+            // Update data table
+            updateDataTable(results);
+            
+            // Update chart
+            updateChart(results, chartType, chartTitle);
+        }
+        
+        function updateChart(data, chartType, chartTitle) {
+            const ctx = document.getElementById('results-chart').getContext('2d');
+            
+            // Destroy previous chart if it exists
+            if (myChart) {
+                myChart.destroy();
+            }
+            
+            if (data.length === 0) {
+                ctx.canvas.parentElement.innerHTML = '<p class="text-center text-muted mt-5">No data available for visualization</p>';
+                return;
+            }
+            
+            // Prepare labels and data based on chart type
+            const labels = Object.keys(data[0]).filter(key => key !== 'id');
+            const datasets = [];
+            
+            // For simplicity, we'll use the first numeric column as the data
+            const dataKey = Object.keys(data[0]).find(key => 
+                key !== 'id' && (typeof data[0][key] === 'number' || !isNaN(parseFloat(data[0][key])))
+            ) || labels[0];
+            
+            const chartData = data.map(item => item[dataKey]);
+            const labelData = data.map(item => item[labels[0]] || '');
+            
+            const backgroundColors = [
+                'rgba(54, 162, 235, 0.7)',
+                'rgba(255, 99, 132, 0.7)',
+                'rgba(75, 192, 192, 0.7)',
+                'rgba(255, 206, 86, 0.7)',
+                'rgba(153, 102, 255, 0.7)',
+                'rgba(255, 159, 64, 0.7)'
+            ];
+            
+            const config = {
+                type: chartType,
+                data: {
+                    labels: labelData,
+                    datasets: [{
+                        label: dataKey.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
+                        data: chartData,
+                        backgroundColor: chartType === 'pie' || chartType === 'doughnut' 
+                            ? backgroundColors.slice(0, Math.min(chartData.length, backgroundColors.length))
+                            : backgroundColors[0],
+                        borderColor: 'rgba(255, 255, 255, 0.8)',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: chartTitle,
+                            font: {
+                                size: 16
+                            }
+                        },
+                        legend: {
+                            position: 'right',
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed !== undefined) {
+                                        const value = context.parsed;
+                                        if (typeof value === 'number') {
+                                            if (value % 1 === 0) {
+                                                return label + value.toLocaleString();
+                                            } else {
+                                                return label + value.toLocaleString(undefined, {maximumFractionDigits: 2});
+                                            }
+                                        }
+                                        return label + value;
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    },
+                    scales: chartType === 'bar' || chartType === 'line' ? {
+                        y: {
+                            beginAtZero: true,
+                            ticks: {
+                                callback: function(value) {
+                                    return value.toLocaleString();
+                                }
+                            }
+                        }
+                    } : {}
+                }
+            };
+            
+            // Create the chart
+            myChart = new Chart(ctx, config);
+        }
+        
+        function updateDataTable(data) {
+            const tableContainer = document.getElementById('results-table');
+            
+            if (!data || data.length === 0) {
+                tableContainer.innerHTML = '<p class="text-muted text-center py-4">No data available</p>';
+                return;
+            }
+            
+            const columns = Object.keys(data[0]);
+            
+            let tableHTML = `
+                <div class="table-responsive">
+                    <table class="table table-striped table-hover">
+                        <thead class="table-dark">
+                            <tr>
+                                ${columns.map(col => 
+                                    `<th>${col.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}</th>`
+                                ).join('')}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${data.map(row => `
+                                <tr>
+                                    ${columns.map(col => {
+                                        const value = row[col];
+                                        // Format numbers with commas
+                                        if (typeof value === 'number') {
+                                            return `<td class="text-end">${value.toLocaleString()}</td>`;
+                                        }
+                                        // Format dates
+                                        if (col.toLowerCase().includes('date')) {
+                                            return `<td>${new Date(value).toLocaleDateString()}</td>`;
+                                        }
+                                        // Default formatting
+                                        return `<td>${value || ''}</td>`;
+                                    }).join('')}
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+            
+            tableContainer.innerHTML = tableHTML;
+        }
+        
+        async function updateKPIs() {
+            try {
+                const response = await fetch('http://localhost:5000/api/kpis');
+                const data = await response.json();
+                
+                if (response.ok) {
+                    document.getElementById('total-revenue').textContent = 
+                        `$${data.totalRevenue.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+                    document.getElementById('total-orders').textContent = data.totalOrders.toLocaleString();
+                    document.getElementById('total-customers').textContent = data.totalCustomers.toLocaleString();
+                    document.getElementById('avg-order-value').textContent = 
+                        `$${data.avgOrderValue.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+                }
+            } catch (error) {
+                console.error('Error fetching KPIs:', error);
+            }
+        }
+
+        // setupEventListeners function moved to the top of the file
+
+        async function handleQuery() {
+            const queryInput = document.getElementById('query-input');
+            const question = queryInput.value.trim();
+            
+            if (!question) return;
+            
+            try {
+                const response = await fetch('http://localhost:5000/api/query', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ question })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    displayResults(data.results, data.chartType, data.chartTitle, data.sqlQuery);
+                } else {
+                    throw new Error(data.error || 'Failed to process query');
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                alert('Error: ' + error.message);
+            }
+        }
+
+        function displayResults(results, chartType, chartTitle, sqlQuery) {
+            // Update chart title
+            document.getElementById('chart-title').textContent = chartTitle;
+            
+            // Update SQL query display
+            const sqlElement = document.getElementById('sql-query');
+            sqlElement.innerHTML = `<pre class="whitespace-pre-wrap">${sqlQuery}</pre>`;
+            
+            // Update data table
+            updateDataTable(results);
+            
+            // Update chart
+            updateChart(results, chartType, chartTitle);
+        }
+
+        function updateChart(data, chartType, chartTitle) {
+            const ctx = document.getElementById('results-chart').getContext('2d');
+            
+            // Destroy previous chart if it exists
+            if (myChart) {
+                myChart.destroy();
+            }
+            
+            // Prepare labels and data based on chart type
+            let labels = [];
+            let chartData = [];
+            
+            if (data.length > 0) {
+                const firstItem = data[0];
+                const keys = Object.keys(firstItem);
+                
+                // The first key is typically the label (e.g., customer_name, product_name)
+                // The second key is typically the value (e.g., total_revenue)
+                const labelKey = keys[0];
+                const dataKey = keys[1];
+                
+                labels = data.map(item => item[labelKey]);
+                chartData = data.map(item => item[dataKey]);
+            }
+            
+            const chartConfig = {
+                type: chartType,
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: chartTitle,
+                        data: chartData,
+                        backgroundColor: getChartColors(chartType, labels.length),
+                        borderColor: 'rgba(75, 192, 192, 1)',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        title: {
+                            display: true,
+                            text: chartTitle,
+                            font: {
+                                size: 16
+                            }
+                        },
+                        legend: {
+                            position: 'top',
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed.y !== undefined) {
+                                        label += new Intl.NumberFormat('en-US', { 
+                                            style: 'currency', 
+                                            currency: 'USD' 
+                                        }).format(context.parsed.y);
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    },
+                    scales: chartType === 'bar' ? {
+                        y: {
+                            beginAtZero: true,
+                            ticks: {
+                                callback: function(value) {
+                                    return '$' + value.toLocaleString();
+                                }
+                            }
+                        }
+                    } : {}
+                }
+            };
+            
+            myChart = new Chart(ctx, chartConfig);
+        }
+
+        function updateDataTable(data) {
+            const tableContainer = document.getElementById('results-table');
+            
+            if (data.length === 0) {
+                tableContainer.innerHTML = '<p class="text-gray-500 text-center py-4">No data available</p>';
+                return;
+            }
+            
+            const headers = Object.keys(data[0]);
+            
+            let tableHTML = `
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            ${headers.map(header => 
+                                `<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    ${header.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
+                                </th>`
+                            ).join('')}
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        ${data.map(row => `
+                            <tr>
+                                ${headers.map(header => {
+                                    const value = row[header];
+                                    // Format currency values
+                                    if ((header.includes('revenue') || header.includes('total') || 
+                                         header.includes('price') || header.includes('value')) && 
+                                        typeof value === 'number') {
+                                        return `<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                                    $${value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}
+                                                </td>`;
+                                    }
+                                    return `<td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                                ${value}
+                                            </td>`;
+                                }).join('')}
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+            
+            tableContainer.innerHTML = tableHTML;
+        }
+
+        async function updateKPIs() {
+            try {
+                const response = await fetch('http://localhost:5000/api/kpis');
+                const data = await response.json();
+                
+                if (response.ok) {
+                    document.getElementById('total-revenue').textContent = 
+                        `$${data.totalRevenue.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+                    document.getElementById('total-orders').textContent = data.totalOrders.toLocaleString();
+                    document.getElementById('total-customers').textContent = data.totalCustomers.toLocaleString();
+                    document.getElementById('avg-order-value').textContent = 
+                        `$${data.avgOrderValue.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+                }
+            } catch (error) {
+                console.error('Error fetching KPIs:', error);
+            }
+        }
+
+        function getChartColors(chartType, count) {
+            if (chartType === 'pie' || chartType === 'doughnut') {
+                return [
+                    'rgba(255, 99, 132, 0.7)',
+                    'rgba(54, 162, 235, 0.7)',
+                    'rgba(255, 206, 86, 0.7)',
+                    'rgba(75, 192, 192, 0.7)',
+                    'rgba(153, 102, 255, 0.7)',
+                    'rgba(255, 159, 64, 0.7)',
+                    'rgba(199, 199, 199, 0.7)',
+                    'rgba(83, 102, 255, 0.7)',
+                    'rgba(40, 159, 64, 0.7)',
+                    'rgba(210, 99, 132, 0.7)'
+                ].slice(0, count);
+            } else {
+                return 'rgba(54, 162, 235, 0.7)';
+            }
+        }
+    </script>
+</body>
+</html>
